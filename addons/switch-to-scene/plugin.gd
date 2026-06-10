@@ -5,6 +5,7 @@ var _scene_tab_container: TabContainer
 var _scene_tab_index: int = -1
 var _main_screen_changed_callable: Callable
 var _scene_changed_callable: Callable
+var _tree_item_callables: Dictionary = {}
 
 
 func _enter_tree() -> void:
@@ -21,6 +22,8 @@ func _exit_tree() -> void:
 	if is_connected("scene_changed", _scene_changed_callable):
 		disconnect("scene_changed", _scene_changed_callable)
 
+	_disconnect_file_system_hooks()
+
 	_main_screen_changed_callable = Callable()
 	_scene_changed_callable = Callable()
 
@@ -30,14 +33,55 @@ func _initialize_plugin() -> void:
 		return
 
 	_refresh_layout_cache()
+	_connect_file_system_hooks()
 
 
 func _on_main_screen_changed(_screen_name: String) -> void:
+	_refresh_layout_cache()
 	_try_switch_to_scene_tab()
 
 
 func _on_scene_changed(_scene_root: Node) -> void:
 	_try_switch_to_scene_tab()
+
+
+func _on_file_tree_item_activated(tree: Tree) -> void:
+	var item := tree.get_selected()
+	if item == null:
+		return
+
+	var metadata := item.get_metadata(0)
+	if metadata is String and String(metadata).get_extension() == "tscn":
+		_try_switch_to_scene_tab()
+
+
+func _connect_file_system_hooks() -> void:
+	_disconnect_file_system_hooks()
+
+	var file_system_dock := get_editor_interface().get_file_system_dock()
+	if file_system_dock == null:
+		return
+
+	for child in file_system_dock.find_children("", "Tree", true, false):
+		var tree := child as Tree
+		if tree == null:
+			continue
+
+		var callable := Callable(self, "_on_file_tree_item_activated").bind(tree)
+		tree.connect("item_activated", callable)
+		_tree_item_callables[tree] = callable
+
+
+func _disconnect_file_system_hooks() -> void:
+	for tree in _tree_item_callables.keys():
+		if not is_instance_valid(tree):
+			continue
+
+		var callable: Callable = _tree_item_callables[tree]
+		if tree.is_connected("item_activated", callable):
+			tree.disconnect("item_activated", callable)
+
+	_tree_item_callables.clear()
 
 
 func _refresh_layout_cache() -> void:
